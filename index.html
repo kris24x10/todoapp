@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>To-Do Tracker</title>
+<script>
+  // Storage wrapper + theme, run in <head> so the theme applies before first paint.
+  const store = (() => {
+    const mem = {};
+    let persistent = true;
+    try { localStorage.setItem("__probe", "1"); localStorage.removeItem("__probe"); } catch (e) { persistent = false; }
+    return {
+      get persistent() { return persistent; },
+      get(k) {
+        if (persistent) {
+          try { return localStorage.getItem(k); } catch (e) { persistent = false; }
+        }
+        return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null;
+      },
+      set(k, v) {
+        mem[k] = v;
+        if (persistent) { try { localStorage.setItem(k, v); } catch (e) { persistent = false; } }
+      },
+      remove(k) {
+        delete mem[k];
+        if (persistent) { try { localStorage.removeItem(k); } catch (e) { persistent = false; } }
+      }
+    };
+  })();
+
+  const THEME_KEY = "todo-tracker-theme";
+  const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  function themeMode() {
+    const m = store.get(THEME_KEY);
+    return m === "light" || m === "dark" ? m : "auto";
+  }
+  function applyTheme() {
+    const m = themeMode();
+    const dark = m === "dark" || (m === "auto" && darkQuery && darkQuery.matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }
+  applyTheme();
+  if (darkQuery) {
+    const onSys = () => { if (themeMode() === "auto") applyTheme(); };
+    if (darkQuery.addEventListener) darkQuery.addEventListener("change", onSys);
+    else if (darkQuery.addListener) darkQuery.addListener(onSys);
+  }
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f3f4f6; --card: #fff; --text: #111827; --h2: #374151; --muted: #6b7280; --done: #9ca3af;
+    --border: #e5e7eb; --input-border: #d1d5db; --input-bg: #fff;
+    --accent: #2563eb; --accent-fg: #fff; --focus: #2563eb;
+    --small-bg: #e5e7eb; --small-fg: #374151; --del: #dc2626;
+    --toast-bg: #111827; --toast-fg: #fff; --toast-link: #93c5fd;
+    --chip-bg: #e0e7ff; --chip-fg: #3730a3; --panel-bg: #f9fafb; --shadow: rgba(0,0,0,.1);
+    --hi-bg: #fee2e2; --hi-fg: #111827; --hi-border: #f87171;
+    --med-bg: #fef3c7; --med-fg: #111827; --med-border: #fbbf24;
+    --low-bg: #dcfce7; --low-fg: #111827; --low-border: #4ade80;
+    --over-bg: #fee2e2; --over-fg: #991b1b; --over-border: #f87171;
+    --soon-bg: var(--med-bg); --soon-fg: var(--med-fg); --soon-border: var(--med-border);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #111827; --card: #1f2937; --text: #f3f4f6; --h2: #d1d5db; --muted: #9ca3af; --done: #9ca3af;
+    --border: #374151; --input-border: #4b5563; --input-bg: #111827;
+    --accent: #2563eb; --accent-fg: #fff; --focus: #93c5fd;
+    --small-bg: #374151; --small-fg: #e5e7eb; --del: #f87171;
+    --toast-bg: #e5e7eb; --toast-fg: #111827; --toast-link: #1d4ed8;
+    --chip-bg: #312e81; --chip-fg: #c7d2fe; --panel-bg: #111827; --shadow: rgba(0,0,0,.5);
+    --hi-bg: #7f1d1d; --hi-fg: #fecaca; --hi-border: #b91c1c;
+    --med-bg: #78350f; --med-fg: #fde68a; --med-border: #b45309;
+    --low-bg: #14532d; --low-fg: #bbf7d0; --low-border: #15803d;
+    --over-bg: #7f1d1d; --over-fg: #fecaca; --over-border: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { font-family: system-ui, sans-serif; background: var(--bg); margin: 0; padding: 24px 12px; color: var(--text); }
+  main { max-width: 640px; margin: 0 auto; background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 1px 4px var(--shadow); }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 16px; }
+  h1 { margin: 0; font-size: 1.5rem; }
+  h2 { margin: 20px 0 6px; font-size: 1.05rem; color: var(--h2); display: flex; align-items: center; justify-content: space-between; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=text], textarea { background: var(--input-bg); color: var(--text); }
+  input[type=text] { flex: 1; min-width: 160px; padding: 10px; font-size: 1rem; border: 1px solid var(--input-border); border-radius: 8px; }
+  button { padding: 10px 14px; font-size: 1rem; border: 0; border-radius: 8px; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .add { background: var(--accent); color: var(--accent-fg); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+  .task { flex: 1; min-width: 120px; word-break: break-word; cursor: text; }
+  #completed li .task { text-decoration: line-through; color: var(--done); }
+  select { padding: 6px; font-size: .9rem; border-radius: 6px; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--text); }
+  select.p-Hi { background: var(--hi-bg); color: var(--hi-fg); border-color: var(--hi-border); }
+  select.p-Med { background: var(--med-bg); color: var(--med-fg); border-color: var(--med-border); }
+  select.p-Low { background: var(--low-bg); color: var(--low-fg); border-color: var(--low-border); }
+  .task-edit { flex: 1; min-width: 120px; padding: 6px; font-size: 1rem; border: 1px solid var(--accent); border-radius: 6px; }
+  .del { background: transparent; color: var(--del); padding: 4px 8px; }
+  .small { background: var(--small-bg); color: var(--small-fg); padding: 6px 10px; font-size: .85rem; }
+  .filters { display: flex; gap: 8px; margin: 14px 0 0; flex-wrap: wrap; }
+  .filters input { flex: 1; min-width: 120px; }
+  .tools { display: flex; gap: 8px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--toast-bg); color: var(--toast-fg);
+           padding: 10px 14px; border-radius: 8px; display: flex; align-items: center; gap: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.3);
+           visibility: hidden; opacity: 0; transition: opacity .15s; }
+  #toast.show { visibility: visible; opacity: 1; }
+  #toast button { background: transparent; color: var(--toast-link); padding: 0; font-weight: 600; }
+  .empty { color: var(--muted); justify-content: center; border: 0; padding: 8px 0; }
+  .notice { margin: -8px 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--med-bg); color: var(--med-fg); border: 1px solid var(--med-border); font-size: .9rem; }
+  .toggle { padding: 6px 10px; font-size: .85rem; }
+  .badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--card); color: var(--text); font-size: .75rem; }
+  .meta { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { background: var(--chip-bg); color: var(--chip-fg); border-radius: 999px; padding: 2px 10px; font-size: .8rem; border: 0; }
+  button.chip { cursor: pointer; }
+  .panel { flex-basis: 100%; background: var(--panel-bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+  .panel .lbl { display: block; font-size: .8rem; color: var(--muted); margin-bottom: 4px; }
+  .panel .hint { display: block; min-height: 1em; font-size: .8rem; color: var(--del); margin-top: 2px; }
+  .panel input[aria-invalid=true] { border-color: var(--del); }
+  .panel input[type=text], .panel textarea { width: 100%; padding: 6px; font-size: .95rem; border: 1px solid var(--input-border); border-radius: 6px; min-width: 0; }
+  .panel textarea { min-height: 70px; resize: vertical; font-family: inherit; }
+  .step { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+  .step .step-text { flex: 1; word-break: break-word; }
+  .step.done .step-text { text-decoration: line-through; color: var(--muted); }
+  .step .del { padding: 2px 8px; font-size: .9rem; }
+  input[type=date], input[type=number] { padding: 6px; font-size: .9rem; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--text); }
+  .panel input[type=date] { max-width: 100%; }
+  .panel input[type=number] { width: 8em; margin-top: 6px; }
+  .panel .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .b-over, .b-soon { border: 1px solid; }
+  .b-over { background: var(--over-bg); color: var(--over-fg); border-color: var(--over-border); }
+  .b-soon { background: var(--soon-bg); color: var(--soon-fg); border-color: var(--soon-border); }
+  .b-muted { background: var(--small-bg); color: var(--small-fg); }
+  .views { display: flex; gap: 6px; margin: 14px 0 0; }
+  .views button[aria-pressed=true] { background: var(--accent); color: var(--accent-fg); }
+  button.chip[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
+  #people-sum { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: .85rem; color: var(--muted); }
+  #planbar { margin-top: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-bg);
+             display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  #plan { flex: 1; min-width: 160px; }
+  .caplbl { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); }
+  #cap { width: 5em; }
+  #overbooked { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px;
+                background: var(--over-bg); color: var(--over-fg); border: 1px solid var(--over-border); }
+  #form input[type=date], #form select { font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>To-Do Tracker</h1>
+    <button class="small" id="theme" type="button">Theme: Auto</button>
+  </div>
+  <p class="notice" id="storage-note" role="status" hidden>Storage unavailable: tasks last only until this tab closes.</p>
+  <form id="form">
+    <input type="text" id="input" placeholder="New task..." autocomplete="off" aria-label="New task" required>
+    <select id="prio" aria-label="Priority">
+      <option>Hi</option><option selected>Med</option><option>Low</option>
+    </select>
+    <input type="date" id="due" min="2000-01-01" max="2100-12-31" aria-label="Due date">
+    <select id="est" aria-label="Estimate">
+      <option value="0" selected>No estimate</option><option value="15">15m</option><option value="30">30m</option>
+      <option value="60">1h</option><option value="120">2h</option><option value="240">4h</option>
+    </select>
+    <button class="add" type="submit">Add</button>
+  </form>
+
+  <div class="views" role="group" aria-label="View">
+    <button class="small" id="view-all" type="button" aria-pressed="true">All</button>
+    <button class="small" id="view-today" type="button" aria-pressed="false">Today</button>
+  </div>
+
+  <div class="filters">
+    <input type="text" id="search" placeholder="Search tasks..." autocomplete="off" aria-label="Search tasks">
+    <select id="fprio" aria-label="Filter by priority">
+      <option value="">All priorities</option><option>Hi</option><option>Med</option><option>Low</option>
+    </select>
+    <select id="ftag" aria-label="Filter by tag">
+      <option value="">All tags</option>
+    </select>
+    <select id="fperson" aria-label="Filter by person">
+      <option value="">All people</option>
+    </select>
+  </div>
+  <div id="people-sum" hidden></div>
+  <datalist id="people-list"></datalist>
+
+  <div id="planbar" hidden>
+    <span id="plan" role="status" tabindex="-1"></span>
+    <label class="caplbl">Daily capacity (h) <input type="number" id="cap" min="0.5" max="24" step="0.5" aria-label="Daily capacity in hours"></label>
+    <div id="overbooked" role="status" hidden></div>
+  </div>
+
+  <h2><span id="active-title">Active</span></h2>
+  <ul id="active" aria-labelledby="active-title"></ul>
+
+  <h2 id="completed-head"><span id="completed-title">Completed</span>
+    <button class="small" id="clear" type="button">Clear completed</button></h2>
+  <ul id="completed" aria-labelledby="completed-title"></ul>
+
+  <div class="tools">
+    <button class="small" id="export" type="button">Export backup</button>
+    <button class="small" id="import" type="button">Import backup</button>
+    <input type="file" id="file" accept="application/json,.json" hidden>
+  </div>
+</main>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true"><span id="toast-msg"></span><button id="toast-undo" type="button">Undo</button></div>
+
+<script>
+  const STATUSES = ["To Do", "In Progress", "Waiting", "Done"];
+  const PRIORITIES = ["Hi", "Med", "Low"];   // order used for sorting
+  const REPEATS = ["", "daily", "weekly", "monthly"];
+  const KEY = "todo-tracker-items";
+  const CAP_KEY = "todo-tracker-capacity";
+  const VIEW_KEY = "todo-tracker-view";
+  const DATE_MIN = "2000-01-01", DATE_MAX = "2100-12-31";
+  let items = [];
+
+  // ---- Date helpers (pure, top-level functions so they can be called/overridden from the console) ----
+  // Dates are YYYY-MM-DD strings in the LOCAL calendar; arithmetic is done on the calendar (UTC getters), never +24h.
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function isRealDate(s) {
+    if (typeof s !== "string" || !DATE_RE.test(s)) return false;
+    const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }
+  // Returns s if it is a real date within 2000..2100, else "".
+  function cleanDate(s) { return isRealDate(s) && s >= DATE_MIN && s <= DATE_MAX ? s : ""; }
+  function fmtYMD(y, m, d) { return String(y).padStart(4, "0") + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"); }
+  function todayStr() {
+    const n = new Date();
+    return fmtYMD(n.getFullYear(), n.getMonth() + 1, n.getDate());
+  }
+  function addDays(s, n) {
+    const dt = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + n));
+    return fmtYMD(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+  }
+  function addMonths(s, k) {
+    const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
+    const t = y * 12 + (m - 1) + k;
+    const ny = Math.floor(t / 12), nm = t - ny * 12;
+    const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+    return fmtYMD(ny, nm + 1, Math.min(d, last));
+  }
+  function daysBetween(a, b) {
+    const ua = Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10));
+    const ub = Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10));
+    return Math.round((ub - ua) / 86400000);
+  }
+  function fmtDate(s) {   // display only
+    const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
+    const opt = { month: "short", day: "numeric" };
+    if (y !== new Date().getFullYear()) opt.year = "numeric";
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, opt);
+  }
+  function fmtDur(min) {
+    if (min < 60) return min + "m";
+    if (min % 60 === 0) return (min / 60) + "h";
+    return Math.floor(min / 60) + "h " + (min % 60) + "m";
+  }
+  // k recurrence steps after date s.
+  function stepDate(s, repeat, k) {
+    return repeat === "daily" ? addDays(s, k) : repeat === "weekly" ? addDays(s, 7 * k) : addMonths(s, k);
+  }
+  // Due date of the next copy of a recurring task: keeps the cadence, never already overdue/today.
+  function nextDue(due, repeat, today) {
+    if (!due) return stepDate(today, repeat, 1);
+    for (let k = 1; k <= 1000; k++) {
+      const c = stepDate(due, repeat, k);
+      if (c > today) return c;
+    }
+    return stepDate(today, repeat, 1);
+  }
+  let currentDay = todayStr();   // refreshed at the start of every render()
+
+  // One shared tag normalizer (used by normalize() and the tag editor).
+  const normTag = s => String(s).toLowerCase().trim().replace(/^#+/, "").trim().replace(/\s+/g, "-").slice(0, 30);
+
+  const normAssignee = s => typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, 40).trim() : "";
+  const personKey = n => n.toLowerCase();
+
+  // Clean one stored/imported item; returns a fresh object, or null if unusable.
+  function normalize(it) {
+    if (!it || typeof it !== "object" || typeof it.task !== "string" || !it.task.trim()) return null;
+    const subtasks = [];
+    if (Array.isArray(it.subtasks)) {
+      for (const s of it.subtasks) {
+        if (subtasks.length >= 100) break;
+        if (s && typeof s === "object" && typeof s.text === "string" && s.text.trim()) {
+          subtasks.push({ text: s.text.trim().slice(0, 200), done: s.done === true });
+        }
+      }
+    }
+    const tags = [];
+    if (Array.isArray(it.tags)) {
+      for (const t of it.tags) {
+        if (tags.length >= 10) break;
+        if (typeof t !== "string") continue;
+        const n = normTag(t);
+        if (n && !tags.includes(n)) tags.push(n);
+      }
+    }
+    let estimate = 0;
+    if (typeof it.estimate === "number" && isFinite(it.estimate)) {
+      estimate = Math.round(it.estimate);
+      if (estimate < 1) estimate = 0; else if (estimate > 1440) estimate = 1440;
+    }
+    return {
+      task: it.task.trim(),
+      status: STATUSES.includes(it.status) ? it.status : "To Do",
+      priority: PRIORITIES.includes(it.priority) ? it.priority : "Med",   // older items
+      subtasks,
+      tags,
+      repeat: REPEATS.includes(it.repeat) ? it.repeat : "",
+      notes: typeof it.notes === "string" ? it.notes.slice(0, 2000) : "",
+      spawned: it.spawned === true,
+      due: cleanDate(it.due),
+      estimate,
+      assignee: normAssignee(it.assignee),
+      followUp: cleanDate(it.followUp)
+    };
+  }
+  const normalizeAll = arr => Array.isArray(arr) ? arr.map(normalize).filter(Boolean) : [];
+
+  try { items = normalizeAll(JSON.parse(store.get(KEY))); } catch (e) { items = []; }
+
+  // Capacity: hours, 0.5..24 in 0.5 steps; anything unusable -> 6.
+  function parseCapacity(v) {
+    if (v === null || v === undefined || String(v).trim() === "") return 6;
+    const n = Number(v);
+    if (!isFinite(n)) return 6;
+    return Math.min(24, Math.max(0.5, Math.round(n * 2) / 2));
+  }
+  let capacity = parseCapacity(store.get(CAP_KEY));
+  let view = store.get(VIEW_KEY) === "today" ? "today" : "all";
+  let searchText = "", prioFilter = "", tagFilter = "", personFilter = "";
+  let focusPerson = null;             // person key whose summary chip should regain focus after render
+  let pendingFocus = null;            // { item, kind } consumed at the end of render()
+  const expanded = new WeakSet();     // items whose details panel is open (UI state, not saved)
+  const rowRefs = new Map();          // item -> { li, task, toggle, ... } rebuilt every render
+  const ids = new WeakMap();
+  let idCounter = 0;
+  const idOf = it => { if (!ids.has(it)) ids.set(it, ++idCounter); return ids.get(it); };
+  const $ = id => document.getElementById(id);
+
+  const save = () => store.set(KEY, JSON.stringify(items));
+
+  // Deferred render for commits triggered by blur/change. Rebuilding the DOM during mousedown would
+  // swallow the click that caused the blur, so wait until the mouse is released (or right away if not
+  // using the mouse, e.g. Tab). Data is always saved synchronously before queueing. A direct render()
+  // clears the queue, so it cannot double-fire; focus is restored to wherever it is when the render runs.
+  let renderQueued = false, mouseDown = false;
+  function flushRender() {
+    if (!renderQueued || mouseDown) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && !pendingFocus) {
+      for (const [it, r] of rowRefs) {
+        const k = Object.keys(r).find(key => key !== "li" && r[key] === a);
+        if (k) { pendingFocus = { item: it, kind: k }; break; }
+      }
+    }
+    render();
+  }
+  function queueRender() {
+    renderQueued = true;
+    if (!mouseDown) setTimeout(flushRender, 0);
+  }
+  document.addEventListener("mousedown", () => { mouseDown = true; }, true);
+  document.addEventListener("mouseup", () => { mouseDown = false; setTimeout(flushRender, 0); }, true);
+  window.addEventListener("blur", () => { mouseDown = false; });
+
+  function makeSelect(options, value, cls, onChange, labelFn) {
+    const sel = document.createElement("select");
+    if (cls) sel.className = cls;
+    options.forEach(v => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = labelFn ? labelFn(v) : v;
+      if (v === value) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.onchange = () => onChange(sel.value);
+    return sel;
+  }
+
+  // All status changes go through here (handles recurring spawn).
+  function setStatus(item, value) {
+    const prev = item.status;
+    if (prev === value) return;
+    item.status = value;
+    let copy = null;
+    if (value === "Done" && item.repeat !== "" && !item.spawned) {
+      copy = {
+        task: item.task, status: "To Do", priority: item.priority,
+        subtasks: item.subtasks.map(s => ({ text: s.text, done: false })),
+        tags: item.tags.slice(), repeat: item.repeat, notes: item.notes, spawned: false,
+        due: nextDue(item.due, item.repeat, todayStr()),
+        estimate: item.estimate, assignee: item.assignee, followUp: ""
+      };
+      items.push(copy);
+      item.spawned = true;
+    }
+    save(); render();
+    if (copy) {
+      showUndo("Done. Next repeat added.", () => {
+        item.status = prev;
+        item.spawned = false;
+        const i = items.indexOf(copy);
+        if (i >= 0) items.splice(i, 1);
+      });
+    }
+  }
+
+  const customEst = new WeakSet();    // items whose estimate select is in "Custom..." entry mode (survives re-renders)
+  const estHint = new WeakMap();     // item -> one-shot hint text for the custom estimate field
+  const EST_PRESETS = [0, 15, 30, 60, 120, 240];
+
+  // Badge descriptors for a row (text always carries the meaning; class only adds colour).
+  function dueBadge(item) {
+    if (!item.due) return null;
+    if (item.status === "Done") return { text: "Due " + fmtDate(item.due), cls: "b-muted" };
+    if (item.due < currentDay) return { text: `Overdue ${daysBetween(item.due, currentDay)}d`, cls: "b-over" };
+    if (item.due === currentDay) return { text: "Due today", cls: "b-soon" };
+    if (item.due === addDays(currentDay, 1)) return { text: "Due tomorrow", cls: "b-muted" };
+    return { text: "Due " + fmtDate(item.due), cls: "b-muted" };
+  }
+  function followBadge(item) {
+    if (!item.followUp || item.status === "Done") return null;
+    if (item.followUp < currentDay) return { text: `follow up ${daysBetween(item.followUp, currentDay)}d late`, cls: "b-over" };
+    if (item.followUp === currentDay) return { text: "follow up", cls: "b-soon" };
+    return { text: "follow up " + fmtDate(item.followUp), cls: "b-muted" };
+  }
+
+  const parseTags = str => {
+    const out = [];
+    str.split(/[,\s]+/).forEach(p => { const t = normTag(p); if (t && !out.includes(t)) out.push(t); });
+    return out.slice(0, 10);
+  };
+
+  function makeRow(item) {
+    const li = document.createElement("li");
+    const refs = { li };
+    rowRefs.set(item, refs);
+    const label = `"${item.task}"`;
+    const panelId = "panel-" + idOf(item);
+
+    // ---- task text (edit on dblclick / Enter / F2) ----
+    const span = document.createElement("span");
+    span.className = "task";
+    span.textContent = item.task;
+    span.tabIndex = 0;
+    span.setAttribute("role", "button");
+    span.setAttribute("aria-label", "Edit task: " + item.task);
+    refs.task = span;
+
+    function startEdit() {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "task-edit";
+      input.value = item.task;
+      input.setAttribute("aria-label", "Edit task text");
+      let finished = false;
+      const finish = (commit, refocus) => {
+        if (finished) return;
+        finished = true;
+        const text = input.value.trim();
+        if (commit && text && text !== item.task) { item.task = text; save(); }
+        if (refocus) { pendingFocus = { item, kind: "task" }; render(); }
+        else queueRender();
+      };
+      input.onkeydown = e => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true, true); }
+        else if (e.key === "Escape") { e.preventDefault(); finish(false, true); }
+      };
+      input.onblur = () => finish(true, false);
+      span.replaceWith(input);
+      input.focus();
+      input.select();
+    }
+    span.ondblclick = startEdit;
+    span.onkeydown = e => {
+      if (e.key === "Enter" || e.key === "F2" || e.key === " ") { e.preventDefault(); startEdit(); }
+    };
+
+    const prio = makeSelect(PRIORITIES, item.priority, "p-" + item.priority,
+      v => { item.priority = v; save(); pendingFocus = { item, kind: "prio" }; render(); });
+    prio.setAttribute("aria-label", `Priority for ${label}`);
+    refs.prio = prio;
+
+    const status = makeSelect(STATUSES, item.status, "",
+      v => { pendingFocus = { item, kind: "status" }; setStatus(item, v); });
+    status.setAttribute("aria-label", `Status for ${label}`);
+    refs.status = status;
+
+    // ---- details toggle ----
+    const isOpen = expanded.has(item);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "small toggle";
+    toggle.append("Details");
+    const nSteps = item.subtasks.length;
+    const nDone = item.subtasks.filter(s => s.done).length;
+    if (nSteps) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = `${nDone}/${nSteps}`;
+      toggle.appendChild(badge);
+    }
+    toggle.setAttribute("aria-label", `Details for ${label}` + (nSteps ? `, ${nDone} of ${nSteps} steps done` : ""));
+    toggle.setAttribute("aria-expanded", String(isOpen));
+    toggle.setAttribute("aria-controls", panelId);
+    toggle.onclick = () => {
+      if (expanded.has(item)) expanded.delete(item); else expanded.add(item);
+      pendingFocus = { item, kind: "toggle" };
+      render();
+    };
+    refs.toggle = toggle;
+
+    const del = document.createElement("button");
+    del.className = "del";
+    del.textContent = "✕";
+    del.setAttribute("aria-label", `Delete task ${label}`);
+    del.onclick = () => {
+      const index = items.indexOf(item);
+      items.splice(index, 1);
+      save(); render();
+      showUndo("Task deleted.", () => items.splice(index, 0, item));
+    };
+
+    li.append(span, prio, status, toggle, del);
+
+    // ---- meta line: tag chips, repeat chip, notes marker ----
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const addBadge = (b, aria) => {
+      const s = document.createElement("span");
+      s.className = "chip " + b.cls;
+      s.textContent = b.text;
+      if (aria) s.setAttribute("aria-label", aria);
+      meta.appendChild(s);
+    };
+    const db = dueBadge(item);
+    if (db) addBadge(db);
+    const fb = followBadge(item);
+    if (fb) addBadge(fb);
+    if (item.assignee) addBadge({ text: "→ " + item.assignee, cls: "" }, "Assigned to " + item.assignee);
+    if (item.estimate > 0) addBadge({ text: "⏱ " + fmtDur(item.estimate), cls: "" }, "Estimate " + fmtDur(item.estimate));
+    item.tags.forEach(t => {
+      const c = document.createElement("button");
+      c.type = "button";
+      c.className = "chip";
+      c.textContent = "#" + t;
+      c.setAttribute("aria-label", `Filter by tag ${t}`);
+      c.onclick = () => { tagFilter = t; render(); };
+      meta.appendChild(c);
+    });
+    if (item.repeat) {
+      const r = document.createElement("span");
+      r.className = "chip";
+      r.textContent = "↻ " + item.repeat;
+      meta.appendChild(r);
+    }
+    const noteMark = document.createElement("span");
+    noteMark.className = "chip";
+    noteMark.textContent = "notes";
+    noteMark.hidden = !item.notes;
+    meta.appendChild(noteMark);
+    const updateMeta = () => {
+      noteMark.hidden = !item.notes;
+      meta.hidden = !item.tags.length && !item.repeat && !item.notes && !item.due && !item.followUp &&
+                    !item.assignee && !item.estimate;
+    };
+    updateMeta();
+    li.appendChild(meta);
+
+    // ---- details panel ----
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    panel.id = panelId;
+    panel.hidden = !isOpen;
+    if (isOpen) {
+      // Steps
+      const stepsBox = document.createElement("div");
+      const stepsLbl = document.createElement("span");
+      stepsLbl.className = "lbl";
+      stepsLbl.textContent = "Steps";
+      stepsBox.appendChild(stepsLbl);
+      item.subtasks.forEach((s, i) => {
+        const row = document.createElement("div");
+        row.className = "step" + (s.done ? " done" : "");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = s.done;
+        cb.setAttribute("aria-label", `Mark step done: ${s.text}`);
+        cb.onchange = () => { s.done = cb.checked; save(); pendingFocus = { item, kind: "step-" + i }; render(); };
+        refs["step-" + i] = cb;
+        const txt = document.createElement("span");
+        txt.className = "step-text";
+        txt.textContent = s.text;
+        const sd = document.createElement("button");
+        sd.type = "button";
+        sd.className = "del";
+        sd.textContent = "✕";
+        sd.setAttribute("aria-label", `Delete step: ${s.text}`);
+        sd.onclick = () => {
+          item.subtasks.splice(i, 1);
+          save();
+          pendingFocus = { item, kind: "step-input" };
+          render();
+          showUndo("Step deleted.", () => item.subtasks.splice(i, 0, s));
+        };
+        row.append(cb, txt, sd);
+        stepsBox.appendChild(row);
+      });
+      const addStep = document.createElement("input");
+      addStep.type = "text";
+      addStep.placeholder = "Add step (Enter)";
+      addStep.autocomplete = "off";
+      addStep.maxLength = 200;
+      addStep.setAttribute("aria-label", `Add step for ${label}`);
+      addStep.onkeydown = e => {
+        if (e.key !== "Enter" || e.isComposing) return;
+        e.preventDefault();
+        const t = addStep.value.trim().slice(0, 200);
+        if (!t || item.subtasks.length >= 100) {
+          hint.textContent = !t ? "Type a step first." : "Step limit (100) reached.";
+          addStep.setAttribute("aria-invalid", "true");
+          return;
+        }
+        item.subtasks.push({ text: t, done: false });
+        save();
+        pendingFocus = { item, kind: "step-input" };
+        render();
+      };
+      refs["step-input"] = addStep;
+      const hint = document.createElement("span");
+      hint.className = "hint";
+      hint.setAttribute("role", "status");
+      addStep.oninput = () => { hint.textContent = ""; addStep.removeAttribute("aria-invalid"); };
+      stepsBox.append(addStep, hint);
+      panel.appendChild(stepsBox);
+
+      // Tags
+      const tagBox = document.createElement("div");
+      const tagLbl = document.createElement("span");
+      tagLbl.className = "lbl";
+      tagLbl.textContent = "Tags (separate with commas or spaces)";
+      const tagIn = document.createElement("input");
+      tagIn.type = "text";
+      tagIn.autocomplete = "off";
+      tagIn.value = item.tags.join(", ");
+      tagIn.setAttribute("aria-label", `Tags for ${label}`);
+      const commitTags = refocus => {
+        const nt = parseTags(tagIn.value);
+        tagIn.value = nt.join(", ");
+        if (nt.join(",") === item.tags.join(",")) return;
+        item.tags = nt;
+        save();
+        if (refocus) { pendingFocus = { item, kind: "tags" }; render(); }
+        else queueRender();
+      };
+      tagIn.onchange = () => commitTags(false);
+      tagIn.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commitTags(true); } };
+      refs.tags = tagIn;
+      tagBox.append(tagLbl, tagIn);
+      panel.appendChild(tagBox);
+
+      // Repeat
+      const repBox = document.createElement("div");
+      const repLbl = document.createElement("span");
+      repLbl.className = "lbl";
+      repLbl.textContent = "Repeat";
+      const rep = makeSelect(REPEATS, item.repeat, "", v => {
+        item.repeat = v; save(); pendingFocus = { item, kind: "repeat" }; render();
+      }, v => v === "" ? "None" : v.charAt(0).toUpperCase() + v.slice(1));
+      rep.setAttribute("aria-label", `Repeat for ${label}`);
+      refs.repeat = rep;
+      repBox.append(repLbl, rep);
+      panel.appendChild(repBox);
+
+      // Date fields (due, follow-up): commit on change; invalid/out-of-range values are rejected with a hint.
+      const dateBox = (lblText, aria, field, kind) => {
+        const box = document.createElement("div");
+        const lbl = document.createElement("span");
+        lbl.className = "lbl";
+        lbl.textContent = lblText;
+        const inp = document.createElement("input");
+        inp.type = "date";
+        inp.min = DATE_MIN;
+        inp.max = DATE_MAX;
+        inp.value = item[field];
+        inp.setAttribute("aria-label", aria);
+        const dh = document.createElement("span");
+        dh.className = "hint";
+        dh.setAttribute("role", "status");
+        inp.oninput = () => { dh.textContent = ""; inp.removeAttribute("aria-invalid"); };
+        // Keyboard entry fires change after every complete partial value (e.g. day "1" of "15"); rebuilding
+        // the row then would reset focus to the first segment. So save at once, but defer the render until blur.
+        let dirty = false;
+        inp.onchange = () => {
+          const v = inp.value;
+          if (v !== "" && cleanDate(v) === "") {
+            inp.setAttribute("aria-invalid", "true");
+            dh.textContent = "Use a date between 2000 and 2100.";
+            return;
+          }
+          if (v === item[field]) return;
+          item[field] = v;
+          save();
+          if (document.activeElement === inp) dirty = true;
+          else queueRender();
+        };
+        inp.onblur = () => { if (dirty && inp.isConnected) { dirty = false; queueRender(); } };
+        refs[kind] = inp;
+        box.append(lbl, inp, dh);
+        return box;
+      };
+      panel.appendChild(dateBox("Due date", `Due date for ${label}`, "due", "due"));
+
+      // Estimate (preset select + custom minutes)
+      const estBox = document.createElement("div");
+      const estLbl = document.createElement("span");
+      estLbl.className = "lbl";
+      estLbl.textContent = "Estimate";
+      const isPreset = EST_PRESETS.includes(item.estimate) && !customEst.has(item);
+      const numIn = document.createElement("input");
+      numIn.type = "number";
+      numIn.min = "1"; numIn.max = "1440"; numIn.step = "1";
+      numIn.value = isPreset || item.estimate === 0 ? "" : String(item.estimate);
+      numIn.hidden = isPreset;
+      numIn.setAttribute("aria-label", `Custom estimate in minutes for ${label}`);
+      const estHintEl = document.createElement("span");
+      estHintEl.className = "hint";
+      estHintEl.setAttribute("role", "status");
+      estHintEl.textContent = estHint.get(item) || "";
+      estHint.delete(item);
+      numIn.oninput = () => { estHintEl.textContent = ""; numIn.removeAttribute("aria-invalid"); };
+      const commitEst = refocus => {
+        const raw = numIn.value.trim();
+        let v = 0, msg = "";
+        if (raw !== "") {
+          const n = Number(raw);
+          if (!isFinite(n) || n < 0) {
+            numIn.setAttribute("aria-invalid", "true");
+            estHintEl.textContent = "Enter minutes from 1 to 1440.";
+            return;
+          }
+          v = Math.round(n);
+          if (v < 1) v = 0;
+          if (v > 1440) { v = 1440; msg = "Max 24h (1440 minutes)."; }
+        }
+        const wasCustom = customEst.delete(item);
+        if (v === item.estimate) {
+          if (msg) estHintEl.textContent = msg;
+          if (wasCustom) queueRender();   // leave custom-entry mode (snaps back to the matching preset)
+          return;
+        }
+        if (msg) estHint.set(item, msg);
+        item.estimate = v;
+        save();
+        if (refocus) { pendingFocus = { item, kind: "estimateCustom" }; render(); }
+        else queueRender();
+      };
+      numIn.onchange = () => commitEst(false);
+      numIn.onblur = () => { if (numIn.isConnected && customEst.has(item) &&numIn.value.trim() === "") { customEst.delete(item); queueRender(); } };
+      numIn.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commitEst(true); } };
+      const estSel = makeSelect(EST_PRESETS.map(String).concat("custom"), isPreset ? String(item.estimate) : "custom", "", v => {
+        if (v === "custom") { customEst.add(item); numIn.hidden = false; numIn.focus(); return; }
+        customEst.delete(item);
+        item.estimate = Number(v);
+        save();
+        pendingFocus = { item, kind: "estimate" };
+        render();
+      }, v => v === "custom" ? "Custom..." : v === "0" ? "None" : fmtDur(Number(v)));
+      estSel.setAttribute("aria-label", `Estimate for ${label}`);
+      refs.estimate = estSel;
+      refs.estimateCustom = numIn;
+      estBox.append(estLbl, estSel, numIn, estHintEl);
+      panel.appendChild(estBox);
+
+      // Assignee + follow-up (two columns)
+      const grid = document.createElement("div");
+      grid.className = "grid2";
+      const asgBox = document.createElement("div");
+      const asgLbl = document.createElement("span");
+      asgLbl.className = "lbl";
+      asgLbl.textContent = "Assigned to";
+      const asgIn = document.createElement("input");
+      asgIn.type = "text";
+      asgIn.maxLength = 40;
+      asgIn.autocomplete = "off";
+      asgIn.setAttribute("list", "people-list");
+      asgIn.value = item.assignee;
+      asgIn.setAttribute("aria-label", `Assigned to for ${label}`);
+      const commitAsg = refocus => {
+        let v = normAssignee(asgIn.value);
+        if (v) {   // adopt the spelling of an existing person (case-insensitive match on another task)
+          const other = items.find(i => i !== item && i.assignee && personKey(i.assignee) === personKey(v));
+          if (other) v = other.assignee;
+        }
+        asgIn.value = v;
+        if (v === item.assignee) return;
+        item.assignee = v;
+        save();
+        if (refocus) { pendingFocus = { item, kind: "assignee" }; render(); }
+        else queueRender();
+      };
+      asgIn.onchange = () => commitAsg(false);
+      asgIn.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commitAsg(true); } };
+      refs.assignee = asgIn;
+      asgBox.append(asgLbl, asgIn);
+      grid.append(asgBox, dateBox("Follow-up date", `Follow-up date for ${label}`, "followUp", "followUp"));
+      panel.appendChild(grid);
+
+      // Notes (plain text; saved on change without a full re-render so a click that blurs the field is not lost)
+      const noteBox = document.createElement("div");
+      const noteLbl = document.createElement("span");
+      noteLbl.className = "lbl";
+      noteLbl.textContent = "Notes";
+      const ta = document.createElement("textarea");
+      ta.maxLength = 2000;
+      ta.value = item.notes;
+      ta.setAttribute("aria-label", `Notes for ${label}`);
+      ta.onchange = () => { item.notes = ta.value.slice(0, 2000); save(); updateMeta(); };
+      refs.notes = ta;
+      noteBox.append(noteLbl, ta);
+      panel.appendChild(noteBox);
+    }
+    li.appendChild(panel);
+    return li;
+  }
+
+  function fill(ul, list, emptyText) {
+    ul.innerHTML = "";
+    if (!list.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = emptyText;
+      ul.appendChild(li);
+      return;
+    }
+    list.forEach(item => ul.appendChild(makeRow(item)));
+  }
+
+  function renderTagFilter() {
+    const all = [...new Set(items.flatMap(i => i.tags))].sort();
+    if (tagFilter && !all.includes(tagFilter)) tagFilter = "";
+    const sel = $("ftag");
+    const want = ["", ...all].join("|");
+    const have = Array.from(sel.options).map(o => o.value).join("|");
+    if (want !== have) {
+      sel.innerHTML = "";
+      ["", ...all].forEach(t => {
+        const o = document.createElement("option");
+        o.value = t;
+        o.textContent = t === "" ? "All tags" : "#" + t;
+        sel.appendChild(o);
+      });
+    }
+    sel.value = tagFilter;
+  }
+
+  // ---- People (grouped case-insensitively; display spelling = first seen in items order) ----
+  function peopleMap() {
+    const map = new Map();
+    items.forEach(i => { if (i.assignee && !map.has(personKey(i.assignee))) map.set(personKey(i.assignee), i.assignee); });
+    return map;
+  }
+  const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
+
+  function renderPersonFilter() {
+    const map = peopleMap();
+    const opts = [["", "All people"]];
+    [...map].sort((a, b) => byName(a[1], b[1])).forEach(([k, n]) => opts.push(["p:" + k, n]));
+    if (map.size && items.some(i => !i.assignee)) opts.push(["none", "Unassigned"]);
+    if (personFilter && !opts.some(o => o[0] === personFilter)) personFilter = "";
+    const sel = $("fperson");
+    const want = opts.map(o => o[0] + "=" + o[1]).join("|");
+    const have = Array.from(sel.options).map(o => o.value + "=" + o.textContent).join("|");
+    if (want !== have) {
+      sel.innerHTML = "";
+      opts.forEach(([v, t]) => {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = t;
+        sel.appendChild(o);
+      });
+    }
+    sel.value = personFilter;
+    // shared suggestions for the assignee inputs
+    const dl = $("people-list");
+    const names = [...map.values()];
+    if (Array.from(dl.options).map(o => o.value).join("|") !== names.join("|")) {
+      dl.innerHTML = "";
+      names.forEach(n => { const o = document.createElement("option"); o.value = n; dl.appendChild(o); });
+    }
+  }
+
+  function renderPeopleSum() {
+    const box = $("people-sum");
+    const names = peopleMap();
+    const open = new Map();
+    items.forEach(i => {
+      if (i.assignee && i.status !== "Done") { const k = personKey(i.assignee); open.set(k, (open.get(k) || 0) + 1); }
+    });
+    const list = [...open].map(([k, c]) => ({ k, name: names.get(k), c })).sort((a, b) => b.c - a.c || byName(a.name, b.name));
+    box.textContent = "";
+    box.hidden = !list.length;
+    let toFocus = null;
+    list.slice(0, 8).forEach(p => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.textContent = `${p.name}: ${p.c} open`;
+      b.setAttribute("aria-label", `Filter by person ${p.name}, ${p.c} open`);
+      b.setAttribute("aria-pressed", String(personFilter === "p:" + p.k));
+      b.onclick = () => {
+        personFilter = personFilter === "p:" + p.k ? "" : "p:" + p.k;   // click again to clear
+        focusPerson = p.k;
+        render();
+      };
+      if (focusPerson === p.k) toFocus = b;
+      box.appendChild(b);
+    });
+    if (list.length > 8) {
+      const more = document.createElement("span");
+      more.textContent = `+${list.length - 8} more`;
+      box.appendChild(more);
+    }
+    focusPerson = null;
+    if (toFocus) toFocus.focus();
+  }
+
+  // ---- Today view ----
+  const inToday = i => i.status !== "Done" &&
+    ((i.due !== "" && i.due <= currentDay) || i.status === "In Progress" || (i.followUp !== "" && i.followUp <= currentDay));
+
+  // Pure: choose the smallest sensible set of tasks to push to tomorrow so that at least `excess` minutes leave the day.
+  // Returns { count: number of eligible candidates, chosen: items to push, acc: minutes those free up }.
+  function pickPush(excess, today) {
+    const rank = p => PRIORITIES.indexOf(p);
+    const cands = [];
+    items.forEach((it, idx) => {
+      if (it.status === "Done" || it.status === "In Progress") return;
+      if (it.due === "" || it.due > today) return;
+      if (it.followUp !== "" && it.followUp <= today) return;
+      if (it.estimate <= 0) return;
+      if (it.priority !== "Med" && it.priority !== "Low") return;
+      cands.push({ it, idx });
+    });
+    cands.sort((a, b) => rank(b.it.priority) - rank(a.it.priority) ||      // Low before Med
+                         b.it.estimate - a.it.estimate ||                   // larger first
+                         (a.it.due < b.it.due ? 1 : a.it.due > b.it.due ? -1 : 0) ||  // later due first
+                         b.idx - a.idx);                                    // later in list first
+    let chosen = [], acc = 0;
+    for (const c of cands) {
+      if (acc >= excess) break;
+      chosen.push(c);
+      acc += c.it.estimate;
+    }
+    for (let k = chosen.length - 1; k >= 0; k--) {     // prune pass, reverse selection order
+      if (acc - chosen[k].it.estimate >= excess) { acc -= chosen[k].it.estimate; chosen.splice(k, 1); }
+    }
+    return { count: cands.length, chosen: chosen.map(c => c.it), acc };
+  }
+
+  function pushToTomorrow() {
+    currentDay = todayStr();
+    const members = items.filter(inToday);
+    const total = members.reduce((s, i) => s + (i.estimate > 0 ? i.estimate : 0), 0);
+    const excess = total - Math.round(capacity * 60);
+    if (excess <= 0) { render(); return; }
+    const pick = pickPush(excess, currentDay);
+    if (!pick.chosen.length) { render(); return; }
+    const tomorrow = addDays(currentDay, 1);
+    const old = pick.chosen.map(item => ({ item, due: item.due }));
+    pick.chosen.forEach(item => { item.due = tomorrow; });
+    save();
+    render();
+    $("plan").focus();
+    const n = pick.chosen.length;
+    let msg = `Pushed ${n} task${n > 1 ? "s" : ""} to tomorrow.`;
+    if (pick.acc < excess) msg += ` Still overbooked by ${fmtDur(excess - pick.acc)} (the rest are High priority, In Progress or follow-ups).`;
+    showUndo(msg, () => old.forEach(r => { if (items.includes(r.item)) r.item.due = r.due; }));
+  }
+
+  let bannerKey = null;
+  function updatePlan(members) {
+    let total = 0, noEst = 0;
+    members.forEach(i => { if (i.estimate > 0) total += i.estimate; else noEst++; });
+    const capMin = Math.round(capacity * 60);
+    let text = `Planned ${fmtDur(total)} of ${fmtDur(capMin)}`;
+    if (noEst) text += ` (${noEst} without an estimate counted as 0)`;
+    const plan = $("plan");
+    if (plan.textContent !== text) plan.textContent = text;
+    const cap = $("cap");
+    if (document.activeElement !== cap) cap.value = String(capacity);
+    const ob = $("overbooked");
+    const over = total > capMin;
+    ob.hidden = !over;
+    const pick = over ? pickPush(total - capMin, currentDay) : null;
+    const key = over ? fmtDur(total - capMin) + "|" + (pick.count ? "btn" : "none") : "";
+    if (key === bannerKey) return;
+    bannerKey = key;
+    ob.textContent = "";
+    if (!over) return;
+    const msg = document.createElement("span");
+    msg.textContent = `Overbooked by ${fmtDur(total - capMin)}.` + (pick.count ? "" : " Nothing can be pushed automatically.");
+    ob.appendChild(msg);
+    if (pick.count) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "small";
+      b.textContent = "Push lowest priority to tomorrow";
+      b.onclick = pushToTomorrow;
+      ob.appendChild(b);
+    }
+  }
+
+  function render() {
+    renderQueued = false;
+    currentDay = todayStr();
+    rowRefs.clear();
+    renderTagFilter();
+    renderPersonFilter();
+    renderPeopleSum();
+    const isToday = view === "today";
+    $("view-all").setAttribute("aria-pressed", String(!isToday));
+    $("view-today").setAttribute("aria-pressed", String(isToday));
+    const rank = p => PRIORITIES.indexOf(p);
+    const filtering = searchText !== "" || prioFilter !== "" || tagFilter !== "" || personFilter !== "";
+    const q = searchText.toLowerCase();
+    const match = i => (i.task.toLowerCase().includes(q) || i.tags.some(t => t.includes(q)) || i.assignee.toLowerCase().includes(q)) &&
+                       (!prioFilter || i.priority === prioFilter) &&
+                       (!tagFilter || i.tags.includes(tagFilter)) &&
+                       (!personFilter || (personFilter === "none" ? i.assignee === "" : personKey(i.assignee) === personFilter.slice(2)));
+    const allDone = items.filter(i => i.status === "Done");
+    const count = (shown, all) => filtering ? ` (${shown} of ${all})` : ` (${all})`;
+    let list, totalCount, title, emptyText;
+    if (isToday) {
+      const members = items.filter(inToday);
+      list = members.filter(match).sort((a, b) => rank(a.priority) - rank(b.priority) ||
+        (a.due === b.due ? 0 : a.due === "" ? 1 : b.due === "" ? -1 : a.due < b.due ? -1 : 1));
+      totalCount = members.length;
+      title = "Today";
+      emptyText = filtering ? "No matching tasks." : "Nothing due today.";
+      updatePlan(members);
+    } else {
+      const allActive = items.filter(i => i.status !== "Done");
+      list = allActive.filter(match).sort((a, b) => rank(a.priority) - rank(b.priority)); // stable: keeps add order within a priority
+      totalCount = allActive.length;
+      title = "Active";
+      emptyText = filtering ? "No matching tasks." : "No active tasks.";
+    }
+    $("planbar").hidden = !isToday;
+    $("completed-head").hidden = isToday;
+    $("completed").hidden = isToday;
+    $("active-title").textContent = title + count(list.length, totalCount);
+    $("storage-note").hidden = store.persistent;
+    fill($("active"), list, emptyText);
+    if (!isToday) {
+      const completed = allDone.filter(match);
+      $("completed-title").textContent = "Completed" + count(completed.length, allDone.length);
+      $("clear").hidden = !allDone.length;
+      fill($("completed"), completed, filtering ? "No matching tasks." : "Nothing completed yet.");
+    }
+    if (pendingFocus) {
+      const r = rowRefs.get(pendingFocus.item);
+      let el = r && r[pendingFocus.kind];
+      pendingFocus = null;
+      if (el && el.hidden && r.estimate) el = r.estimate;
+      if (el && el.isConnected) el.focus();
+    }
+  }
+
+  function setView(v) {
+    view = v;
+    store.set(VIEW_KEY, v);
+    render();
+  }
+  $("view-all").onclick = () => setView("all");
+  $("view-today").onclick = () => setView("today");
+  $("cap").onchange = e => {
+    const el = e.target, v = Number(el.value);
+    if (el.value.trim() === "" || !isFinite(v) || v < 0.5 || v > 24) { el.value = String(capacity); return; }
+    capacity = Math.round(v * 2) / 2;
+    store.set(CAP_KEY, String(capacity));
+    el.value = String(capacity);
+    render();
+  };
+
+  // Midnight rollover: re-render when the local date changed, unless a field is being typed in.
+  function checkDay() {
+    if (todayStr() === currentDay) return;
+    const a = document.activeElement;
+    if (a && a.id !== "search" && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && ["text", "number", "date", "search"].includes(a.type)))) return;
+    queueRender();
+  }
+  document.addEventListener("focusout", () => setTimeout(checkDay, 100));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkDay(); });
+  window.addEventListener("focus", checkDay);
+  setInterval(checkDay, 60000);
+
+  // ---- Undo toast ----
+  let toastTimer = null, undoAction = null;
+  const toast = $("toast");
+  function hideToast() {
+    toast.classList.remove("show");
+    $("toast-msg").textContent = "";
+    undoAction = null;
+    clearTimeout(toastTimer);
+  }
+  function showUndo(msg, undo) {
+    undoAction = undo;
+    $("toast-msg").textContent = "";
+    toast.classList.add("show");
+    setTimeout(() => { if (undoAction === undo) $("toast-msg").textContent = msg; }, 30); // text set after it is visible so it is announced
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 6000);
+  }
+  $("toast-undo").onclick = () => {
+    if (undoAction) { undoAction(); save(); render(); }
+    hideToast();
+  };
+
+  $("clear").onclick = () => {
+    const removed = items.map((item, index) => ({ item, index })).filter(r => r.item.status === "Done");
+    if (!removed.length) return;
+    items = items.filter(i => i.status !== "Done");
+    save(); render();
+    showUndo(`${removed.length} completed task${removed.length > 1 ? "s" : ""} cleared.`,
+             () => removed.forEach(r => items.splice(r.index, 0, r.item))); // ascending index restores original order
+  };
+
+  // ---- Filters ----
+  $("search").oninput = e => { searchText = e.target.value.trim(); render(); };
+  $("fprio").onchange = e => { prioFilter = e.target.value; render(); };
+  $("ftag").onchange = e => { tagFilter = e.target.value; render(); };
+  $("fperson").onchange = e => { personFilter = e.target.value; render(); };
+
+  // ---- Theme button ----
+  function updateThemeButton() {
+    const m = themeMode();
+    const name = m === "auto" ? "Auto" : m === "light" ? "Light" : "Dark";
+    $("theme").textContent = "Theme: " + name;
+    $("theme").setAttribute("aria-label", `Theme: ${name}. Activate to change.`);
+  }
+  $("theme").onclick = () => {
+    const next = { auto: "light", light: "dark", dark: "auto" }[themeMode()];
+    if (next === "auto") store.remove(THEME_KEY); else store.set(THEME_KEY, next);
+    applyTheme();
+    updateThemeButton();
+  };
+  updateThemeButton();
+
+  // ---- Backup ----
+  $("export").onclick = () => {
+    const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "todo-backup-" + todayStr() + ".json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  $("import").onclick = () => $("file").click();
+  $("file").onchange = e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    file.text().then(text => {
+      const imported = normalizeAll(JSON.parse(text));
+      if (!imported.length) { alert("No valid tasks found in that file."); return; }
+      if (!confirm(`Replace your ${items.length} current task(s) with ${imported.length} from the backup?`)) return;
+      const previous = items;
+      items = imported;
+      save(); render();
+      showUndo("Backup imported.", () => { items = previous; });
+    }).catch(() => alert("That file is not a valid backup."));
+  };
+
+  $("form").onsubmit = e => {
+    e.preventDefault();
+    const input = $("input");
+    const task = input.value.trim();
+    if (!task) return;
+    let due = cleanDate($("due").value);
+    if (!due && view === "today") due = todayStr();   // so the new task does not vanish from Today
+    const estimate = Number($("est").value) || 0;
+    items.push({ task, status: "To Do", priority: $("prio").value,
+                 subtasks: [], tags: [], repeat: "", notes: "", spawned: false,
+                 due, estimate, assignee: "", followUp: "" });
+    input.value = "";
+    $("due").value = "";
+    $("est").value = "0";
+    save();
+    render();
+  };
+
+  // ---- Keyboard shortcuts ----
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    const inField = t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+
+    if (e.key === "Escape") {
+      if (e.defaultPrevented) return;                       // inline task editor handled it
+      if (t && t.classList && t.classList.contains("task-edit")) return;
+      const act = document.activeElement;
+      const wasSearch = act === $("search");
+      let focusItem = null;
+      if (act && act !== document.body) {
+        for (const [it, r] of rowRefs) { if (r.li.contains(act)) { focusItem = it; break; } }
+        act.blur();                                         // commits pending change events first
+      }
+      const clearSearch = () => { $("search").value = ""; searchText = ""; render(); };
+      if (wasSearch && searchText !== "") { clearSearch(); return; }
+      const open = items.filter(i => expanded.has(i));
+      if (open.length) {
+        open.forEach(i => expanded.delete(i));
+        pendingFocus = { item: focusItem && open.includes(focusItem) ? focusItem : open[0], kind: "toggle" };
+        render();
+      } else if (searchText !== "") {
+        clearSearch();
+      }
+      return;
+    }
+
+    if (inField) return;
+    if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+    else if (e.key === "n") { e.preventDefault(); $("input").focus(); }
+    else if (e.key === "t") { e.preventDefault(); setView(view === "today" ? "all" : "today"); }
+  });
+
+  render();
+</script>
+</body>
+</html>
