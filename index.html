@@ -50,12 +50,12 @@
 <style>
   :root {
     color-scheme: light;
-    --bg: #f97316; --card: #fff; --text: #111827; --h2: #facc15; --muted: #6b7280; --done: #9ca3af;
-    --border: #e5e7eb; --input-border: #d1d5db; --input-bg: #fff;
-    --accent: #2563eb; --accent-fg: #fff; --focus: #2563eb;
-    --small-bg: #e5e7eb; --small-fg: #374151; --del: #dc2626;
-    --toast-bg: #111827; --toast-fg: #fff; --toast-link: #93c5fd;
-    --chip-bg: #e0e7ff; --chip-fg: #3730a3; --panel-bg: #f9fafb; --shadow: rgba(0,0,0,.1);
+    --bg: #e9eef5; --card: #fff; --text: #0f172a; --h1: #0b2545; --h2: #334155; --muted: #5b6678; --done: #8793a6;
+    --border: #e2e8f0; --input-border: #cbd5e1; --input-bg: #fff;
+    --accent: #1d4ed8; --accent-fg: #fff; --focus: #1d4ed8;
+    --small-bg: #e2e8f0; --small-fg: #334155; --del: #b91c1c;
+    --toast-bg: #0b2545; --toast-fg: #fff; --toast-link: #93c5fd;
+    --chip-bg: #dbeafe; --chip-fg: #1e3a8a; --panel-bg: #f8fafc; --shadow: rgba(15,37,69,.12);
     --hi-bg: #fee2e2; --hi-fg: #111827; --hi-border: #f87171;
     --med-bg: #fef3c7; --med-fg: #111827; --med-border: #fbbf24;
     --low-bg: #dcfce7; --low-fg: #111827; --low-border: #4ade80;
@@ -64,12 +64,12 @@
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #c2410c; --card: #1f2937; --text: #f3f4f6; --h2: #fde047; --muted: #9ca3af; --done: #9ca3af;
-    --border: #374151; --input-border: #4b5563; --input-bg: #111827;
+    --bg: #0b1220; --card: #131c2e; --text: #e2e8f0; --h1: #f1f5f9; --h2: #94a3b8; --muted: #94a3b8; --done: #64748b;
+    --border: #25324a; --input-border: #3a4a66; --input-bg: #0b1220;
     --accent: #2563eb; --accent-fg: #fff; --focus: #93c5fd;
-    --small-bg: #374151; --small-fg: #e5e7eb; --del: #f87171;
-    --toast-bg: #e5e7eb; --toast-fg: #111827; --toast-link: #1d4ed8;
-    --chip-bg: #312e81; --chip-fg: #c7d2fe; --panel-bg: #111827; --shadow: rgba(0,0,0,.5);
+    --small-bg: #25324a; --small-fg: #e2e8f0; --del: #f87171;
+    --toast-bg: #e2e8f0; --toast-fg: #0b1220; --toast-link: #1d4ed8;
+    --chip-bg: #1e3a8a; --chip-fg: #dbeafe; --panel-bg: #0f1829; --shadow: rgba(0,0,0,.5);
     --hi-bg: #7f1d1d; --hi-fg: #fecaca; --hi-border: #b91c1c;
     --med-bg: #78350f; --med-fg: #fde68a; --med-border: #b45309;
     --low-bg: #14532d; --low-fg: #bbf7d0; --low-border: #15803d;
@@ -78,10 +78,10 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { font-family: system-ui, sans-serif; background: var(--bg); margin: 0; padding: 24px 12px; color: var(--text); }
-  main { max-width: 640px; margin: 0 auto; background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 1px 4px var(--shadow); }
+  main { max-width: 640px; margin: 0 auto; background: var(--card); border-radius: 12px; padding: 20px; border-top: 4px solid var(--accent); box-shadow: 0 2px 10px var(--shadow); }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 16px; }
-  h1 { margin: 0; color: var(--h2); font-size: 1.5rem; }
-  h2 { margin: 20px 0 6px; font-size: 1.05rem; color: var(--h2); display: flex; align-items: center; justify-content: space-between; }
+  h1 { margin: 0; color: var(--h1); font-size: 1.5rem; letter-spacing: -.01em; }
+  h2 { margin: 20px 0 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--h2); display: flex; align-items: center; justify-content: space-between; }
   form { display: flex; gap: 8px; flex-wrap: wrap; }
   input[type=text], textarea { background: var(--input-bg); color: var(--text); }
   input[type=text] { flex: 1; min-width: 160px; padding: 10px; font-size: 1rem; border: 1px solid var(--input-border); border-radius: 8px; }
